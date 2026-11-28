@@ -153,6 +153,8 @@
   .pill.crit{color:var(--crit);border-color:rgba(255,84,104,.35);background:rgba(255,84,104,.09)}
   .pill.info{color:var(--accent);border-color:rgba(76,154,255,.35);background:rgba(76,154,255,.08)}
   .chip{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap}
+  .chip.warn{color:var(--warn);border-color:rgba(240,169,43,.35)}
+  .chip.info{color:var(--accent);border-color:rgba(76,154,255,.35)}
   .badge{font-size:11px;min-width:18px;text-align:center;padding:0 5px;border-radius:9px;font-weight:600}
   .badge.crit{background:rgba(255,84,104,.16);color:var(--crit)}
   .badge.warn{background:rgba(240,169,43,.16);color:var(--warn)}
@@ -588,7 +590,7 @@ let token = localStorage.getItem("sentinel_token") || "";
 
 const state = {
   route: {name:"overview"},
-  hosts: [], total: 0, online: 0,
+  hosts: [], total: 0, online: 0, agentTarget: "",
   events: [],
   policies: {global:null, hosts:[]},
   nodeInfo: null,
@@ -1119,8 +1121,33 @@ function hostsSig(){
   return state.hosts.map(e => {
     const h = e.host || {};
     return [h.id, h.name, h.addr, h.kind, h.os, h.arch, e.status, e.open_events, e.max_severity,
-      JSON.stringify(h.metrics || {}), h.last_seen].join("|");
-  }).join("\n");
+      JSON.stringify(h.metrics || {}), JSON.stringify(h.meta || {}), h.last_seen].join("|");
+  }).join("\n") + "~" + (state.agentTarget || "");
+}
+function normVer(v){ return String(v || "").trim().replace(/^v/, ""); }
+function verLess(a, b){
+  const pa = normVer(a).split(".").map(x => parseInt(x, 10) || 0);
+  const pb = normVer(b).split(".").map(x => parseInt(x, 10) || 0);
+  for (let i = 0; i < 3; i++){
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) < (pb[i] || 0);
+  }
+  return false;
+}
+/* Agent 升级提示：二进制部署由控制面静默升级，Docker 部署需宿主机拉镜像 */
+function agentUpgradeHint(h){
+  const target = state.agentTarget || "";
+  const meta = h.meta || {};
+  if (!target || !meta.agent || h.kind === "probe" || !verLess(meta.agent, target)) return "";
+  if (meta.mode === "docker"){
+    return '<span class="chip warn" title="容器部署：在宿主机拉取新镜像并重建 Agent 容器">需手动升级 ' +
+      esc(meta.agent) + ' → ' + esc(target) + '</span>';
+  }
+  if (meta.self_upgrade !== true){
+    return '<span class="chip warn" title="该版本没有升级执行器，需手动安装一次 0.6.0+">需手动升级 ' +
+      esc(meta.agent) + ' → ' + esc(target) + '</span>';
+  }
+  return '<span class="chip info" title="控制面已下发静默升级指令，等待 Agent 重启">待升级 ' +
+    esc(meta.agent) + ' → ' + esc(target) + '</span>';
 }
 function loadNodeInfo(){
   return api("/api/v1/nodes")
@@ -1285,7 +1312,7 @@ function nodeCardHTML(entry){
     '<div class="nc-top"><span class="dot ' + entry.status + '" title="' + statusText(entry.status) + '"></span>' +
       '<span class="nc-name" title="' + esc(h.id) + '">' + esc(h.name || h.id) + '</span>' +
       (entry.open_events ? '<span class="badge ' + (entry.max_severity === "critical" ? "crit" : "warn") + '">' + entry.open_events + '</span>' : "") +
-      '<span class="chip">' + esc(h.kind || "agent") + '</span></div>' +
+      '<span class="chip">' + esc(h.kind || "agent") + '</span>' + agentUpgradeHint(h) + '</div>' +
     '<div class="nc-sub">' + esc(h.os || "-") + (h.arch ? "/" + esc(h.arch) : "") + ' · ' + esc(h.addr || "-") +
       ' · <span data-ago="' + esc(h.last_seen || "") + '">' + ago(h.last_seen) + '</span></div>' +
     '<div class="nc-charts">' + (minis || '<div class="chart-empty">暂无指标</div>') + '</div>' +
@@ -1341,11 +1368,17 @@ function nodeKpiHTML(entry){
 }
 function nodeMetaHTML(entry){
   const h = entry.host, meta = h.meta || {};
+  const upgrade = (state.agentTarget && meta.agent && verLess(meta.agent, state.agentTarget))
+    ? " → " + state.agentTarget + (meta.mode === "docker" ? "（容器需手动）" :
+        (meta.self_upgrade !== true ? "（需手动装一次）" : "（已下发）")) : "";
   const rows = [
     ["主机 ID", h.id], ["状态", statusText(entry.status)], ["类型", h.kind || "-"],
     ["系统", (h.os || "-") + (h.arch ? "/" + h.arch : "")], ["地址", h.addr || "-"],
     ["首次发现", fmtTime(h.first_seen)], ["最后上报", fmtTime(h.last_seen)],
-    ["未关闭告警", String(entry.open_events || 0)], ["Agent 版本", meta.agent || "-"], ["内核", meta.kernel || "-"]
+    ["未关闭告警", String(entry.open_events || 0)],
+    ["Agent 版本", (meta.agent || "-") + upgrade],
+    ["部署方式", meta.mode === "docker" ? "Docker（需宿主机升级镜像）" : (meta.mode || "binary")],
+    ["内核", meta.kernel || "-"]
   ];
   return '<dl class="kvlist">' + rows.map(r => '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>').join("") + '</dl>';
 }
@@ -1401,7 +1434,7 @@ const PAGES = {
           '<td><a class="link node-link" href="#/node/' + encodeURIComponent(h.id) + '">' + esc(h.name || h.id) + '</a>' +
             '<div class="ev-s">' + esc(h.id) + (h.addr ? " · " + esc(h.addr) : "") + '</div></td>' +
           '<td><span class="chip">' + esc(h.kind || "agent") + '</span> <span class="muted" style="font-size:11px">' +
-            esc((h.os || "-") + (h.arch ? "/" + h.arch : "")) + '</span></td>' +
+            esc((h.os || "-") + (h.arch ? "/" + h.arch : "")) + '</span> ' + agentUpgradeHint(h) + '</td>' +
           '<td class="c-num">' + pctCell(m.cpu_pct, 70, 90) + '</td>' +
           '<td class="c-num">' + pctCell(m.mem_pct, 80, 92) + '</td>' +
           '<td class="c-num">' + (disk ? pctCell(disk.v, 85, 93) : '<span class="muted">-</span>') + '</td>' +
@@ -2153,6 +2186,7 @@ async function refresh(){
     state.hosts = hosts.hosts || [];
     state.total = hosts.total || 0;
     state.online = hosts.online || 0;
+    state.agentTarget = hosts.agent_target_version || "";
     state.events = events.events || [];
     state.updatedAt = Date.now();
     state.connected = true;

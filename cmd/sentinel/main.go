@@ -21,7 +21,7 @@ import (
 	"github.com/home-aio/lan-sentinel/internal/store"
 )
 
-var version = "0.2.0"
+var version = "0.6.0"
 
 func main() {
 	cmd := "serve"
@@ -154,7 +154,10 @@ func serve() {
 	srv := api.New(api.Deps{
 		Store: st, Engine: eng, Rollup: rl, Log: log,
 		PanelToken: cfg.PanelToken, AgentToken: cfg.AgentToken, InstallURL: cfg.InstallURL,
-		Reload: reload,
+		DataDir:            cfg.DataDir,
+		AgentTargetVersion: cfg.AgentTargetVersion,
+		AgentReleaseBase:   cfg.AgentReleaseBase,
+		Reload:             reload,
 		RunCollector: func(ctx context.Context, host string) error {
 			if mgr == nil {
 				return errors.New("collectors disabled")

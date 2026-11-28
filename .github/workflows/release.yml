@@ -46,6 +46,23 @@ jobs:
              bin/sentinel-agent-windows-amd64.exe dist/
           cd dist && sha256sum * > checksums.txt && ls -lh
 
+      # Agent 静默升级依赖签名清单：私钥只存在 GitHub Secret，公钥内置在 Agent。
+      - name: Agent manifest & signature
+        env:
+          AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
+        run: |
+          go run ./cmd/agentsign manifest -dir dist -version "${GITHUB_REF_NAME#v}" -out dist/agent-manifest.json
+          if [ -n "${AGENT_SIGNING_KEY:-}" ]; then
+            printf '%s' "$AGENT_SIGNING_KEY" > /tmp/agent-signing.key
+            chmod 600 /tmp/agent-signing.key
+            go run ./cmd/agentsign sign -key /tmp/agent-signing.key \
+              -in dist/agent-manifest.json -out dist/agent-manifest.json.sig
+            rm -f /tmp/agent-signing.key
+          else
+            echo "::warning::AGENT_SIGNING_KEY 未配置，跳过签名；Agent 静默升级不可用"
+          fi
+          cat dist/agent-manifest.json
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

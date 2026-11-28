@@ -30,6 +30,11 @@ type Client struct {
 	throttled bool
 	over      int
 
+	uc            *http.Client
+	upgrade       *upgradeDirective
+	lastUpgrade   time.Time
+	upgradeWarned bool
+
 	pol        Policy
 	polPath    string
 	applyMount func([]string)
@@ -58,6 +63,7 @@ func NewClient(cfg Config, coll Collector, log *slog.Logger) *Client {
 		coll:        coll,
 		log:         log,
 		hc:          &http.Client{Timeout: 10 * time.Second, Transport: tr},
+		uc:          &http.Client{Timeout: 10 * time.Minute, Transport: tr},
 		spool:       NewSpool(cfg.SpoolPath()),
 		meta:        coll.Meta(),
 		interval:    cfg.Interval(),
@@ -93,10 +99,11 @@ type syncPayload struct {
 }
 
 type syncResponse struct {
-	OK        bool   `json:"ok"`
-	IntervalS int    `json:"interval_s,omitempty"`
-	Tasks     []any  `json:"tasks"`
-	Policy    Policy `json:"policy"`
+	OK        bool              `json:"ok"`
+	IntervalS int               `json:"interval_s,omitempty"`
+	Tasks     []any             `json:"tasks"`
+	Policy    Policy            `json:"policy"`
+	Upgrade   *upgradeDirective `json:"upgrade,omitempty"`
 }
 
 func (c *Client) Step(ctx context.Context, forceCollect bool) error {
@@ -135,7 +142,7 @@ func (c *Client) Step(ctx context.Context, forceCollect bool) error {
 	p.Host.OS = c.meta.OS
 	p.Host.Arch = c.meta.Arch
 	p.Host.Kind = "agent"
-	p.Host.Meta = map[string]any{"kernel": c.meta.Kernel, "agent": c.meta.Agent}
+	p.Host.Meta = map[string]any{"kernel": c.meta.Kernel, "agent": c.meta.Agent, "mode": c.meta.Mode, "self_upgrade": c.meta.Upgrade}
 	p.TS = now
 	p.Metrics = metrics
 	p.Detail = detailSnap
@@ -157,6 +164,9 @@ func (c *Client) Step(ctx context.Context, forceCollect bool) error {
 	c.measureSelf(now)
 	if err == nil {
 		c.failStreak = 0
+		if len(c.pending) == 0 {
+			c.maybeUpgrade(ctx)
+		}
 	}
 	return err
 }
@@ -268,6 +278,7 @@ func (c *Client) send(ctx context.Context, body []byte) error {
 	if sr.Policy.Rev != "" {
 		c.applyPolicy(sr.Policy, true)
 	}
+	c.upgrade = sr.Upgrade
 	return nil
 }
 

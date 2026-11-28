@@ -40,6 +40,10 @@ type Config struct {
 	DataDir          string
 	LogLevel         string
 	EnableCollectors bool
+	// AgentTargetVersion 非空时，控制面会给低于该版本的二进制 Agent 下发静默升级指令
+	AgentTargetVersion string
+	// AgentReleaseBase 发布产物上游地址，仅在本地缓存缺失时回源
+	AgentReleaseBase string
 }
 
 func FromEnv() Config {
@@ -53,6 +57,9 @@ func FromEnv() Config {
 		DataDir:          env("DATA_DIR", "./data"),
 		LogLevel:         env("LOG_LEVEL", "info"),
 		EnableCollectors: env("ENABLE_COLLECTORS", "1") != "0",
+
+		AgentTargetVersion: env("AGENT_TARGET_VERSION", ""),
+		AgentReleaseBase:   env("AGENT_RELEASE_BASE", "https://github.com/moods445/lan-sentinel/releases/download"),
 	}
 }
 

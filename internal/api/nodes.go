@@ -27,11 +27,12 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"install_url":     s.d.InstallURL,
-		"server_url":      requestBaseURL(r),
-		"agent_token":     s.d.AgentToken,
-		"has_agent_token": s.d.AgentToken != "",
-		"probes":          probes,
+		"install_url":          s.d.InstallURL,
+		"server_url":           requestBaseURL(r),
+		"agent_token":          s.d.AgentToken,
+		"has_agent_token":      s.d.AgentToken != "",
+		"agent_target_version": s.d.AgentTargetVersion,
+		"probes":               probes,
 	})
 }
 

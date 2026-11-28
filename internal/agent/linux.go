@@ -60,7 +60,7 @@ func (c *LinuxCollector) SetMounts(mounts []string) { c.mounts = normalizeMounts
 
 func (c *LinuxCollector) Meta() Meta {
 	host, _ := os.Hostname()
-	return Meta{OS: "linux", Arch: runtime.GOARCH, Kernel: c.kernel, Hostname: host, Agent: agentVersion}
+	return Meta{OS: "linux", Arch: runtime.GOARCH, Kernel: c.kernel, Hostname: host, Agent: agentVersion, Mode: deployMode(), Upgrade: selfUpgradeSupported()}
 }
 
 func (c *LinuxCollector) Collect(now time.Time) (map[string]float64, error) {

@@ -1,5 +1,5 @@
 GO      ?= go
-VERSION ?= 0.5.2
+VERSION ?= 0.6.0
 REGISTRY ?= ghcr.io/moods445
 IMAGE   ?= $(REGISTRY)/lan-sentinel:$(VERSION)
 AGENT_IMAGE ?= $(REGISTRY)/lan-sentinel-agent:$(VERSION)
@@ -7,7 +7,7 @@ UNRAID  ?= unraid
 UDIR    ?= /mnt/user/appdata/lan-sentinel
 LDFLAGS := -s -w -X main.version=$(VERSION) -X github.com/home-aio/lan-sentinel/internal/agent.agentVersion=$(VERSION)
 
-.PHONY: help build server agent cross test vet pull up down logs ps demo-db deploy agent-install clean
+.PHONY: help build server agent cross test vet pull up down logs ps demo-db deploy agent-install clean signing-key manifest sign-manifest
 
 help:
 	@echo "make build         构建 server + agent（静态、去符号）"
@@ -18,6 +18,9 @@ help:
 	@echo "make deploy        把 compose 与配置推送到 Unraid，在远端拉 GHCR 镜像并启动"
 	@echo "make agent-install 在本机安装 agent（sudo）"
 	@echo "make cross         交叉编译 Agent（linux/arm64、darwin、windows）"
+	@echo "make signing-key   生成 Agent 升级签名密钥（私钥 gitignored，公钥内置）"
+	@echo "make manifest      为 bin/ 下的 Agent 产物生成发布清单"
+	@echo "make sign-manifest 用私钥给发布清单签名"
 
 build: server agent
 
@@ -77,6 +80,16 @@ deploy:
 
 agent-install: agent
 	sudo ./agent/install.sh
+
+# Agent 静默升级：私钥不入库，只放 CI Secret AGENT_SIGNING_KEY
+signing-key:
+	go run ./cmd/agentsign keygen -out agent-signing.key
+
+manifest: cross
+	go run ./cmd/agentsign manifest -dir bin -version $(VERSION) -out bin/agent-manifest.json
+
+sign-manifest:
+	go run ./cmd/agentsign sign -key agent-signing.key -in bin/agent-manifest.json -out bin/agent-manifest.json.sig
 
 clean:
 	rm -rf bin

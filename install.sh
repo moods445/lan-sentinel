@@ -514,6 +514,7 @@ install_agent_docker() {
     -e "SENTINEL_SERVER=$SERVER" \
     -e "SENTINEL_TOKEN=$TOKEN" \
     -e "SENTINEL_HOST_ID=$HOST_ID" \
+    -e "SENTINEL_DEPLOY=docker" \
     -v /:/host/root:ro \
     -v /sys:/sys:ro \
     -v "$dir/data:/data" \

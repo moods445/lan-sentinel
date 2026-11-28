@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/home-aio/lan-sentinel/internal/release"
 	"github.com/home-aio/lan-sentinel/internal/rollup"
 	"github.com/home-aio/lan-sentinel/internal/rules"
 	"github.com/home-aio/lan-sentinel/internal/store"
@@ -38,15 +39,20 @@ var mountRe = regexp.MustCompile(`^(/|[A-Za-z]:[\\/]).{0,118}$`)
 var hostIDRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 type Deps struct {
-	Store        *store.Store
-	Engine       *rules.Engine
-	Rollup       *rollup.Rollup
-	Log          *slog.Logger
-	PanelToken   string
-	AgentToken   string
-	InstallURL   string
-	Reload       func(ctx context.Context) (rulesRev, collectorsRev string, err error)
-	RunCollector func(ctx context.Context, host string) error
+	Store      *store.Store
+	Engine     *rules.Engine
+	Rollup     *rollup.Rollup
+	Log        *slog.Logger
+	PanelToken string
+	AgentToken string
+	InstallURL string
+	DataDir    string
+	// AgentTargetVersion 非空时对旧版二进制 Agent 下发升级指令
+	AgentTargetVersion string
+	// AgentReleaseBase 发布产物上游地址（GitHub Release 或私有镜像）
+	AgentReleaseBase string
+	Reload           func(ctx context.Context) (rulesRev, collectorsRev string, err error)
+	RunCollector     func(ctx context.Context, host string) error
 	// SyncCollectors 把数据库中的动态节点同步到采集器调度器
 	SyncCollectors func(ctx context.Context) error
 }
@@ -61,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("POST /api/v1/agent/sync", s.handleSync)
+	mux.HandleFunc("GET /api/v1/agent/release/{version}/{file}", s.handleAgentRelease)
 	mux.HandleFunc("GET /api/v1/hosts", s.handleHosts)
 	mux.HandleFunc("GET /api/v1/hosts/{id}", s.handleHost)
 	mux.HandleFunc("GET /api/v1/hosts/{id}/metrics", s.handleMetrics)
@@ -90,7 +97,7 @@ func (s *Server) authMW(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/api/v1/agent/sync" {
+		if r.URL.Path == "/api/v1/agent/sync" || strings.HasPrefix(r.URL.Path, "/api/v1/agent/release/") {
 			next.ServeHTTP(w, r) // 由 handler 内按主机令牌校验
 			return
 		}
@@ -290,6 +297,9 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 			resp["interval_s"] = pol.IntervalS
 		}
 	}
+	if s.agentUpgradeNeeded(p.Host.Kind, p.Host.Meta) {
+		resp["upgrade"] = map[string]string{"version": release.NormalizeVersion(s.d.AgentTargetVersion)}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -340,6 +350,7 @@ func (s *Server) handleHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"hosts": out, "total": len(out), "online": online, "ts": time.Now(),
+		"agent_target_version": s.d.AgentTargetVersion,
 	})
 }
 

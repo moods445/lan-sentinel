@@ -14,3 +14,6 @@
 - [x] 明细采样间隔可按主机配置（`detail_interval_s`，1s–1h），UI 自动刷新支持 1s，展开/排序状态跨刷新保留
 - [x] 兼容旧版 Agent：0.2.x 指标模式、0.3/0.4 旧 `io` 字段、0.4+ `detail` 均可解析；旧 Agent 页面显示兼容模式提示
 - [x] Unraid 以 Docker 部署最新 Agent（v0.5.x，root + SYS_PTRACE + 0.20 核）
+- [x] Agent 静默升级：控制面 `AGENT_TARGET_VERSION` 下发 → Ed25519 签名清单验签 → 原子替换 + exec 自重启（systemd/procd/launchd，保留 `.prev` 回滚）
+- [x] Docker Agent 升级提醒：上报 `meta.mode` / `meta.self_upgrade`，面板区分「待升级 / 需手动升级 / 首次需手动」，容器内不自我替换
+- [x] 发布链路：`cmd/agentsign` 生成并签名 `agent-manifest.json`，公钥内置、私钥走 CI Secret `AGENT_SIGNING_KEY`；控制面按需中继发布产物并本地缓存

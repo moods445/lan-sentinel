@@ -5,18 +5,20 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
 // Config 来自 /etc/lan-sentinel/agent.json，环境变量可覆盖
 type Config struct {
-	Server    string   `json:"server"`
-	Token     string   `json:"token"`
-	HostID    string   `json:"host_id"`
-	IntervalS int      `json:"interval_s"`
-	Mounts    []string `json:"mounts"`
-	DataDir   string   `json:"data_dir"`
-	Insecure  bool     `json:"insecure_skip_verify"`
+	Server         string   `json:"server"`
+	Token          string   `json:"token"`
+	HostID         string   `json:"host_id"`
+	IntervalS      int      `json:"interval_s"`
+	Mounts         []string `json:"mounts"`
+	DataDir        string   `json:"data_dir"`
+	Insecure       bool     `json:"insecure_skip_verify"`
+	DisableUpgrade bool     `json:"disable_upgrade"`
 }
 
 func DefaultConfig() Config {
@@ -95,6 +97,9 @@ func (c *Config) ApplyEnv() {
 	}
 	if v := os.Getenv("SENTINEL_HOST_ID"); v != "" {
 		c.HostID = v
+	}
+	if v := os.Getenv("SENTINEL_DISABLE_UPGRADE"); v == "1" || strings.EqualFold(v, "true") {
+		c.DisableUpgrade = true
 	}
 }
 
