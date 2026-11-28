@@ -260,6 +260,12 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		}
 		s.d.Rollup.Add(p.Host.ID, samples)
 	}
+	if detailOnly {
+		// 明细每秒推送时刷新在线时间，不产生 host.ingested 事件
+		if err := s.d.Store.TouchHost(ctx, p.Host.ID); err != nil {
+			s.d.Log.Debug("touch host failed", "host", p.Host.ID, "err", err)
+		}
+	}
 	if detail != nil {
 		if raw, err := json.Marshal(detail); err != nil {
 			s.d.Log.Warn("marshal host detail failed", "host", p.Host.ID, "err", err)

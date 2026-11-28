@@ -41,3 +41,9 @@ func (s *Store) HostDetail(ctx context.Context, hostID string) (*HostDetail, err
 	}
 	return &out, nil
 }
+
+// TouchHost 只刷新 last_seen，供 1s 明细推送使用；不写指标与事件流。
+func (s *Store) TouchHost(ctx context.Context, hostID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE sentinel.hosts SET last_seen=now() WHERE id=$1`, hostID)
+	return err
+}

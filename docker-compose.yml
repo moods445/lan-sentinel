@@ -53,7 +53,8 @@ services:
       - /sys:/sys:ro
       - ./agent/data:/data
     mem_limit: 32m
-    cpus: 0.05
+    # 1s 明细需要每天扫描整机 /proc；0.05 核会在 1s 模式下被限流到 2~3s
+    cpus: 0.20
     logging:
       driver: json-file
       options:

@@ -173,6 +173,7 @@ func (c *Client) Run(ctx context.Context) error {
 		c.log.Info("policy restored", "rev", p.Rev)
 	}
 	for {
+		start := time.Now()
 		err := c.Step(ctx, c.tick == 0)
 		if err != nil {
 			c.failStreak++
@@ -182,7 +183,12 @@ func (c *Client) Run(ctx context.Context) error {
 		} else if c.failStreak > 0 {
 			c.log.Info("sync recovered", "after_failures", c.failStreak)
 		}
-		t := time.NewTimer(c.period())
+		// 固定节拍：扣掉本轮采集/上报耗时，避免 1s 明细实际变成 1s+工作时长
+		wait := c.period() - time.Since(start)
+		if wait < 50*time.Millisecond {
+			wait = 50 * time.Millisecond
+		}
+		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -309,6 +315,14 @@ func (c *Client) applyPolicy(p Policy, persist bool) {
 func (c *Client) measureSelf(now time.Time) {
 	cur, err := selfCPU()
 	if err != nil {
+		return
+	}
+	// 用户显式开启高频明细时，不再用 0.3%/2% 的低阈值降频指标，
+	// 否则 1s 扫描会把指标间隔推到 60s，主机还会误显示为 stale。
+	if c.detailEvery > 0 && c.detailEvery < 5*time.Second {
+		c.prevSelf = cur
+		c.prevSelfTS = now
+		c.over = 0
 		return
 	}
 	if !c.prevSelfTS.IsZero() {
