@@ -34,11 +34,13 @@ type Client struct {
 	polPath    string
 	applyMount func([]string)
 
-	tick       int
-	prevSelf   float64
-	prevSelfTS time.Time
-	failStreak int
-	lastDetail time.Time
+	tick        int
+	prevSelf    float64
+	prevSelfTS  time.Time
+	failStreak  int
+	lastDetail  time.Time
+	lastMetrics time.Time
+	detailEvery time.Duration
 
 	zbuf bytes.Buffer
 	zw   *gzip.Writer
@@ -52,14 +54,15 @@ func NewClient(cfg Config, coll Collector, log *slog.Logger) *Client {
 		DisableCompression: true,
 	}
 	c := &Client{
-		cfg:      cfg,
-		coll:     coll,
-		log:      log,
-		hc:       &http.Client{Timeout: 10 * time.Second, Transport: tr},
-		spool:    NewSpool(cfg.SpoolPath()),
-		meta:     coll.Meta(),
-		interval: cfg.Interval(),
-		polPath:  policyFilePath(cfg.DataDir),
+		cfg:         cfg,
+		coll:        coll,
+		log:         log,
+		hc:          &http.Client{Timeout: 10 * time.Second, Transport: tr},
+		spool:       NewSpool(cfg.SpoolPath()),
+		meta:        coll.Meta(),
+		interval:    cfg.Interval(),
+		detailEvery: defaultDetailInterval,
+		polPath:     policyFilePath(cfg.DataDir),
 	}
 	if ms, ok := coll.(MountSetter); ok {
 		c.applyMount = ms.SetMounts
@@ -80,7 +83,9 @@ type syncPayload struct {
 	TS      time.Time          `json:"ts"`
 	Metrics map[string]float64 `json:"metrics"`
 	Detail  *DetailSnapshot    `json:"detail,omitempty"`
-	Self    struct {
+	// DetailOnly=true 表示本轮只带明细，控制面跳过 ingest/事件流，避免 1s 明细放大写入
+	DetailOnly bool `json:"detail_only,omitempty"`
+	Self       struct {
 		IntervalS int     `json:"interval_s"`
 		Throttled bool    `json:"throttled"`
 		CPU       float64 `json:"cpu_pct"`
@@ -96,21 +101,29 @@ type syncResponse struct {
 
 func (c *Client) Step(ctx context.Context, forceCollect bool) error {
 	now := time.Now()
+	collected := false
 	metrics := map[string]float64{}
-	if forceCollect || c.tick%2 == 0 {
+	// 指标保持原有节奏：每 2 次上报间隔采一次（15s 上报 → 30s 样本），
+	// 明细间隔更短时只加快明细，不放大指标写入。
+	if forceCollect || c.lastMetrics.IsZero() || now.Sub(c.lastMetrics) >= 2*c.interval {
 		m, err := c.coll.Collect(now)
 		if err != nil {
 			c.log.Warn("collect failed", "err", err)
 		} else {
 			metrics = filterMetrics(m, c.pol)
+			c.lastMetrics = now
+			collected = true
 		}
 	}
 	c.tick++
 
-	// 系统明细低频采集：速率需要上一样本做差分，首次只建立基线
+	// 系统明细按策略独立采样：速率需要上一样本做差分，首次只建立基线
 	var detailSnap *DetailSnapshot
 	if dr, ok := c.coll.(DetailReporter); ok {
-		if c.lastDetail.IsZero() || now.Sub(c.lastDetail) >= detailInterval {
+		if c.detailEvery <= 0 {
+			c.detailEvery = defaultDetailInterval
+		}
+		if c.lastDetail.IsZero() || now.Sub(c.lastDetail) >= c.detailEvery {
 			detailSnap = dr.CollectDetail(now)
 			c.lastDetail = now
 		}
@@ -126,6 +139,7 @@ func (c *Client) Step(ctx context.Context, forceCollect bool) error {
 	p.TS = now
 	p.Metrics = metrics
 	p.Detail = detailSnap
+	p.DetailOnly = detailSnap != nil && !collected
 	p.Self.IntervalS = int(c.interval / time.Second)
 	p.Self.Throttled = c.throttled
 
@@ -168,7 +182,7 @@ func (c *Client) Run(ctx context.Context) error {
 		} else if c.failStreak > 0 {
 			c.log.Info("sync recovered", "after_failures", c.failStreak)
 		}
-		t := time.NewTimer(c.interval)
+		t := time.NewTimer(c.period())
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -251,7 +265,19 @@ func (c *Client) send(ctx context.Context, body []byte) error {
 	return nil
 }
 
-// applyPolicy 应用控制面策略：指标过滤、上报间隔、监控挂载点
+// period 是循环节拍：指标与明细取更短者；明细 1s 时循环也按 1s 走。
+func (c *Client) period() time.Duration {
+	p := c.interval
+	if c.detailEvery > 0 && c.detailEvery < p {
+		p = c.detailEvery
+	}
+	if p < time.Second {
+		p = time.Second
+	}
+	return p
+}
+
+// applyPolicy 应用控制面策略：指标过滤、上报间隔、明细间隔、监控挂载点
 func (c *Client) applyPolicy(p Policy, persist bool) {
 	changed := p.Rev != c.pol.Rev
 	c.pol = p
@@ -259,6 +285,7 @@ func (c *Client) applyPolicy(p Policy, persist bool) {
 	if !c.throttled && base != c.interval {
 		c.interval = base
 	}
+	c.detailEvery = p.detail(defaultDetailInterval)
 	if c.applyMount != nil {
 		if len(p.Mounts) > 0 {
 			c.applyMount(p.Mounts)
@@ -270,7 +297,7 @@ func (c *Client) applyPolicy(p Policy, persist bool) {
 		return
 	}
 	c.log.Info("policy applied", "rev", p.Rev, "metrics", len(p.EnabledMetrics),
-		"interval_s", int(c.interval/time.Second), "mounts", p.Mounts)
+		"interval_s", int(c.interval/time.Second), "detail_interval_s", int(c.detailEvery/time.Second), "mounts", p.Mounts)
 	if persist {
 		if err := savePolicyFile(c.polPath, p); err != nil {
 			c.log.Warn("save policy failed", "err", err)
@@ -288,12 +315,12 @@ func (c *Client) measureSelf(now time.Time) {
 		dt := now.Sub(c.prevSelfTS).Seconds()
 		if dt > 0 {
 			pct := (cur - c.prevSelf) / dt * 100
-			if pct > 0.3 {
+			if pct > 2.0 {
 				c.over++
 			} else {
 				c.over = 0
 			}
-			if c.over >= 3 && !c.throttled {
+			if c.over >= 5 && !c.throttled {
 				c.throttled = true
 				if c.interval < 60*time.Second {
 					c.interval = 60 * time.Second

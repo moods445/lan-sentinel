@@ -10,9 +10,10 @@ import (
 )
 
 type policyBody struct {
-	EnabledMetrics []string `json:"enabled_metrics"`
-	IntervalS      int      `json:"interval_s"`
-	Mounts         []string `json:"mounts"`
+	EnabledMetrics  []string `json:"enabled_metrics"`
+	IntervalS       int      `json:"interval_s"`
+	DetailIntervalS int      `json:"detail_interval_s"`
+	Mounts          []string `json:"mounts"`
 }
 
 func (s *Server) handlePolicies(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +60,10 @@ func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, scope, hostI
 		writeErr(w, http.StatusBadRequest, "interval_s must be 0 or >= 5")
 		return
 	}
+	if b.DetailIntervalS < 0 || b.DetailIntervalS > 3600 {
+		writeErr(w, http.StatusBadRequest, "detail_interval_s must be 0..3600")
+		return
+	}
 	mounts, err := normalizeMounts(b.Mounts)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -66,14 +71,14 @@ func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, scope, hostI
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	row, err := s.d.Store.SavePolicy(ctx, scope, hostID, enabled, b.IntervalS, mounts)
+	row, err := s.d.Store.SavePolicy(ctx, scope, hostID, enabled, b.IntervalS, b.DetailIntervalS, mounts)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	_ = s.d.Store.Audit(ctx, "panel", "policy.save", hostID, map[string]any{
 		"scope": scope, "rev": row.Rev, "enabled_metrics": row.EnabledMetrics,
-		"interval_s": row.IntervalS, "mounts": row.Mounts,
+		"interval_s": row.IntervalS, "detail_interval_s": row.DetailIntervalS, "mounts": row.Mounts,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "policy": row})
 }

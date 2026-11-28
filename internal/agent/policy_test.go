@@ -61,4 +61,13 @@ func TestPolicyFileRoundTrip(t *testing.T) {
 	if got := (Policy{}).interval(15 * time.Second); got != 15*time.Second {
 		t.Fatalf("default interval = %v", got)
 	}
+	if got := (Policy{DetailIntervalS: 1}).detail(60 * time.Second); got != time.Second {
+		t.Fatalf("detail 1s = %v", got)
+	}
+	if got := (Policy{}).detail(60 * time.Second); got != 60*time.Second {
+		t.Fatalf("default detail = %v", got)
+	}
+	if got := (Policy{DetailIntervalS: 99999}).detail(60 * time.Second); got != time.Hour {
+		t.Fatalf("detail cap = %v", got)
+	}
 }

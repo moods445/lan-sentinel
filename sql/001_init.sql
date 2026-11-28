@@ -138,10 +138,15 @@ CREATE TABLE IF NOT EXISTS sentinel.collection_policies (
     rev             integer NOT NULL DEFAULT 1,
     enabled_metrics text[] NOT NULL DEFAULT '{}',  -- 空 = 全量采集
     interval_s      integer NOT NULL DEFAULT 0,     -- 0 = 沿用 Agent 本地配置
+    detail_interval_s integer NOT NULL DEFAULT 0,   -- 系统明细间隔，0 = 继承/默认 60s
     mounts          text[] NOT NULL DEFAULT '{}',  -- 空 = 沿用 Agent 本地配置
     updated_at      timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (scope, host_id)
 );
+
+-- 老库补列：CREATE TABLE IF NOT EXISTS 不会更新已存在的表
+ALTER TABLE sentinel.collection_policies
+    ADD COLUMN IF NOT EXISTS detail_interval_s integer NOT NULL DEFAULT 0;
 
 INSERT INTO sentinel.collection_policies (scope, host_id)
 VALUES ('global', '')

@@ -10,10 +10,11 @@ import (
 
 // Policy 控制面下发的采集策略；零值表示全量采集、沿用 Agent 本地配置
 type Policy struct {
-	Rev            string   `json:"rev"`
-	EnabledMetrics []string `json:"enabled_metrics"`
-	IntervalS      int      `json:"interval_s"`
-	Mounts         []string `json:"mounts"`
+	Rev             string   `json:"rev"`
+	EnabledMetrics  []string `json:"enabled_metrics"`
+	IntervalS       int      `json:"interval_s"`
+	DetailIntervalS int      `json:"detail_interval_s"`
+	Mounts          []string `json:"mounts"`
 }
 
 // MountSetter 采集器支持运行期调整监控挂载点，策略变更后立即生效
@@ -94,6 +95,21 @@ func savePolicyFile(path string, p Policy) error {
 func (p Policy) interval(def time.Duration) time.Duration {
 	if p.IntervalS > 0 {
 		return time.Duration(p.IntervalS) * time.Second
+	}
+	return def
+}
+
+// detail 返回系统明细采样间隔；0 表示沿用默认 60s，最小 1s。
+func (p Policy) detail(def time.Duration) time.Duration {
+	if p.DetailIntervalS > 0 {
+		d := time.Duration(p.DetailIntervalS) * time.Second
+		if d < time.Second {
+			return time.Second
+		}
+		if d > time.Hour {
+			return time.Hour
+		}
+		return d
 	}
 	return def
 }

@@ -122,8 +122,8 @@ const (
 	maxDetailCores    = 64
 	maxDetailIfaces   = 24
 	maxProcScan       = 2048
-	// detailInterval 明细采集间隔：比指标采样稀疏，兼顾弱机 CPU 预算
-	detailInterval = 60 * time.Second
+	// defaultDetailInterval 明细默认采样间隔；可由策略 detail_interval_s 覆盖（1s~1h）
+	defaultDetailInterval = 60 * time.Second
 )
 
 // procCtr 进程 IO/CPU 的上一轮计数器，跨平台共用

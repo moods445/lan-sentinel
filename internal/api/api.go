@@ -180,7 +180,9 @@ type syncPayload struct {
 	Metrics map[string]float64 `json:"metrics"`
 	IO      *ioSnapshot        `json:"io,omitempty"`     // 旧版 Agent
 	Detail  *detailSnapshot    `json:"detail,omitempty"` // 0.4+
-	Self    struct {
+	// DetailOnly=true 表示只推明细（1s 采样时使用），跳过 ingest 与事件流
+	DetailOnly bool `json:"detail_only,omitempty"`
+	Self       struct {
 		IntervalS int     `json:"interval_s"`
 		Throttled bool    `json:"throttled"`
 		CPU       float64 `json:"cpu_pct"`
@@ -224,17 +226,20 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		detail = &detailSnapshot{IO: p.IO.ioStats, Procs: p.IO.Procs}
 	}
 	sanitizeDetail(detail)
+	detailOnly := p.DetailOnly && detail != nil
 	samples := make([]store.Sample, 0, len(p.Metrics)+5)
-	if detail != nil {
-		samples = append(samples, ioSamples(&detail.IO, ts)...)
-	}
-	for name, v := range p.Metrics {
-		if !metricNameRe.MatchString(name) || math.IsNaN(v) || math.IsInf(v, 0) {
-			continue
+	if !detailOnly {
+		if detail != nil {
+			samples = append(samples, ioSamples(&detail.IO, ts)...)
 		}
-		samples = append(samples, store.Sample{Metric: name, TS: ts, Value: round2(v), Src: "agent"})
-		if len(samples) >= 300 {
-			break
+		for name, v := range p.Metrics {
+			if !metricNameRe.MatchString(name) || math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			samples = append(samples, store.Sample{Metric: name, TS: ts, Value: round2(v), Src: "agent"})
+			if len(samples) >= 300 {
+				break
+			}
 		}
 	}
 
@@ -245,14 +250,16 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	if err := s.d.Store.Ingest(ctx, host, samples, map[string]any{
-		"samples": len(samples), "throttled": p.Self.Throttled, "src": "agent",
-	}); err != nil {
-		s.d.Log.Warn("agent ingest failed", "host", p.Host.ID, "err", err)
-		writeErr(w, http.StatusInternalServerError, "ingest failed")
-		return
+	if !detailOnly {
+		if err := s.d.Store.Ingest(ctx, host, samples, map[string]any{
+			"samples": len(samples), "throttled": p.Self.Throttled, "src": "agent",
+		}); err != nil {
+			s.d.Log.Warn("agent ingest failed", "host", p.Host.ID, "err", err)
+			writeErr(w, http.StatusInternalServerError, "ingest failed")
+			return
+		}
+		s.d.Rollup.Add(p.Host.ID, samples)
 	}
-	s.d.Rollup.Add(p.Host.ID, samples)
 	if detail != nil {
 		if raw, err := json.Marshal(detail); err != nil {
 			s.d.Log.Warn("marshal host detail failed", "host", p.Host.ID, "err", err)

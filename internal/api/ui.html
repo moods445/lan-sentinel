@@ -535,6 +535,8 @@ const RANGES = [
   {v:86400000, label:"最近 24 小时", short:"24 小时前"}
 ];
 const AUTOS = [
+  {v:1000, label:"每 1 秒"},
+  {v:2000, label:"每 2 秒"},
   {v:5000, label:"每 5 秒"},
   {v:15000, label:"每 15 秒"},
   {v:60000, label:"每 60 秒"},
@@ -1016,14 +1018,16 @@ function policyFormHTML(prefix, pol, inheritText){
     '<label class="chk"><input type="checkbox" value="' + esc(m.k) + '"' + (on.has(m.k) ? " checked" : "") + '>' + esc(m.label) + '</label>'
   ).join("");
   const interval = (pol && pol.interval_s) || "";
+  const detailInterval = (pol && pol.detail_interval_s) || "";
   const mounts = ((pol && pol.mounts) || []).join(",");
   return '<div class="polform" id="' + prefix + '-form">' +
     '<div class="chk-grid">' + boxes + '</div>' +
     '<div class="polrow">' +
-      '<label>上报间隔 <input id="' + prefix + '-interval" type="number" min="0" max="3600" value="' + interval + '" placeholder="15"> 秒</label>' +
+      '<label>指标间隔 <input id="' + prefix + '-interval" type="number" min="0" max="3600" value="' + interval + '" placeholder="15"> 秒</label>' +
+      '<label>明细间隔 <input id="' + prefix + '-detail" type="number" min="0" max="3600" value="' + detailInterval + '" placeholder="60"> 秒</label>' +
       '<label class="grow">监控挂载点 <input id="' + prefix + '-mounts" type="text" value="' + esc(mounts) + '" placeholder="例如 /,/data"></label>' +
     '</div>' +
-    '<div class="hint">留空表示' + esc(inheritText) + '；挂载点逗号分隔，最多 3 个。</div>' +
+    '<div class="hint">留空表示' + esc(inheritText) + '；明细间隔最小 1 秒（1 秒会明显增加进程扫描与上报频率）。</div>' +
     '</div>';
 }
 function readPolicyForm(prefix){
@@ -1034,8 +1038,10 @@ function readPolicyForm(prefix){
   if (enabled.indexOf("*") >= 0) enabled = [];
   let interval = parseInt(($(prefix + "-interval") || {}).value, 10);
   if (isNaN(interval) || interval < 0) interval = 0;
+  let detailInterval = parseInt(($(prefix + "-detail") || {}).value, 10);
+  if (isNaN(detailInterval) || detailInterval < 0) detailInterval = 0;
   const mounts = ((($(prefix + "-mounts") || {}).value) || "").split(",").map(s => s.trim()).filter(Boolean);
-  return {enabled_metrics: enabled, interval_s: interval, mounts: mounts};
+  return {enabled_metrics: enabled, interval_s: interval, detail_interval_s: detailInterval, mounts: mounts};
 }
 async function saveGlobalPolicy(){
   const body = readPolicyForm("gpol");
@@ -1494,6 +1500,7 @@ const PAGES = {
           '<td><a class="link node-link" href="#/node/' + encodeURIComponent(h.host_id) + '">' + esc(h.host_id) + '</a></td>' +
           '<td>' + (all ? '<span class="pill info">全部指标</span>' : esc(String(h.enabled_metrics.length)) + ' 项') + '</td>' +
           '<td class="c-num">' + (h.interval_s ? esc(String(h.interval_s)) + 's' : '<span class="muted">继承</span>') + '</td>' +
+          '<td class="c-num">' + (h.detail_interval_s ? esc(String(h.detail_interval_s)) + 's' : '<span class="muted">继承</span>') + '</td>' +
           '<td class="muted">' + (h.mounts && h.mounts.length ? esc(h.mounts.join(", ")) : "继承") + '</td>' +
           '<td class="c-num">' + esc("r" + (h.rev || 0)) + '</td>' +
           '<td style="white-space:nowrap">' +
@@ -1508,7 +1515,7 @@ const PAGES = {
           '<div class="btn-row"><button class="btn" onclick="saveGlobalPolicy()">保存全局策略</button></div>') +
         panelTable("主机覆盖", hosts.length
           ? '<div class="tbl-wrap"><table class="tbl"><thead><tr>' +
-            '<th>节点</th><th>采集指标</th><th class="c-num">上报间隔</th><th>挂载点</th><th class="c-num">版本</th><th></th>' +
+            '<th>节点</th><th>采集指标</th><th class="c-num">指标间隔</th><th class="c-num">明细间隔</th><th>挂载点</th><th class="c-num">版本</th><th></th>' +
             '</tr></thead><tbody>' + rows + '</tbody></table></div>'
           : '<div class="empty" style="margin:12px">还没有主机级覆盖，全部节点跟随全局策略。</div>');
     }
@@ -1731,11 +1738,11 @@ function collapsibleTable(headers, rows, opts){
     ? '<div class="io-h">' + dtTitle(o.title, o.meta) + dtButton(rows || [], visible) + '</div>'
     : "";
   if (!rows || !rows.length){
-    return '<div class="dt-block">' + bar +
+    return '<div class="dt-block"' + (o.id ? ' data-table-id="' + o.id + '"' : '') + '>' + bar +
       '<div class="empty" style="margin:8px 0">' + esc(o.empty || "暂无数据") + '</div></div>';
   }
   const body = rows.map((r, i) => '<tr' + (i >= visible ? ' class="dt-hide"' : '') + '>' + r + '</tr>').join("");
-  return '<div class="dt-block" data-visible="' + visible + '">' + bar +
+  return '<div class="dt-block" data-visible="' + visible + '"' + (o.id ? ' data-table-id="' + o.id + '"' : '') + '>' + bar +
     '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + headers.map(headerCell).join("") +
     '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
 }
@@ -1778,15 +1785,19 @@ function sortableValue(td, type){
   return n;
 }
 function sortTable(th){
+  const type = th.dataset.sort || "text";
+  let dir;
+  if (!th.dataset.dir) dir = type === "num" ? "desc" : "asc";
+  else dir = th.dataset.dir === "desc" ? "asc" : "desc";
+  applySort(th, dir);
+}
+function applySort(th, dir){
   const table = th.closest("table");
   const block = th.closest(".dt-block");
   const tbody = table && table.querySelector("tbody");
   if (!tbody || !block) return;
   const idx = parseInt(th.dataset.sortIndex, 10);
   const type = th.dataset.sort || "text";
-  let dir;
-  if (!th.dataset.dir) dir = type === "num" ? "desc" : "asc";
-  else dir = th.dataset.dir === "desc" ? "asc" : "desc";
   const rows = Array.from(tbody.querySelectorAll("tr"));
   const keyed = rows.map(tr => ({tr: tr, v: sortableValue(tr.children[idx], type)}));
   keyed.sort((a, b) => {
@@ -1812,9 +1823,44 @@ function sortTable(th){
   const expanded = btn ? btn.dataset.expanded === "1" : false;
   keyed.forEach((x, i) => x.tr.classList.toggle("dt-hide", !expanded && i >= visible));
 }
+// 1s 刷新会重建面板：保留每个表格的展开与排序状态
+function captureTableState(root){
+  const out = {};
+  if (!root) return out;
+  root.querySelectorAll(".dt-block[data-table-id]").forEach(b => {
+    const btn = b.querySelector(".dt-toggle");
+    const th = b.querySelector("th.sortable[data-dir]:not([data-dir=''])");
+    out[b.dataset.tableId] = {
+      expanded: btn ? btn.dataset.expanded === "1" : false,
+      idx: th ? parseInt(th.dataset.sortIndex, 10) : null,
+      dir: th ? th.dataset.dir : null
+    };
+  });
+  return out;
+}
+function restoreTableState(root, st){
+  if (!root || !st) return;
+  root.querySelectorAll(".dt-block[data-table-id]").forEach(b => {
+    const s = st[b.dataset.tableId];
+    if (!s) return;
+    if (s.expanded){
+      const btn = b.querySelector(".dt-toggle");
+      const rows = b.querySelectorAll("tbody tr");
+      if (btn){
+        rows.forEach(tr => tr.classList.remove("dt-hide"));
+        btn.dataset.expanded = "1";
+        btn.textContent = "收起";
+      }
+    }
+    if (s.idx !== null && s.dir){
+      const th = b.querySelector('th.sortable[data-sort-index="' + s.idx + '"]');
+      if (th) applySort(th, s.dir);
+    }
+  });
+}
 function detailEmpty(d, label){
-  if (!d || !d.ts) return '<div class="empty">该节点暂未上报' + esc(label) + '明细。需要 0.4.0+ 版 Agent，每 60 秒上报一次。</div>';
-  return '<div class="empty">等待首次采样（60 秒）…</div>';
+  if (!d || !d.ts) return '<div class="empty">该节点暂未上报' + esc(label) + '明细。需要 0.4.0+ 版 Agent，按策略间隔上报。</div>';
+  return '<div class="empty">等待首次采样…</div>';
 }
 function procName(p){
   return '<td><span class="io-proc-name" title="' + esc(p.name) + '">' + esc(p.name) + '</span></td>' +
@@ -1840,9 +1886,9 @@ function cpuDetailHTML(d){
     '<td class="muted">' + esc(p.state || "-") + '</td>');
   return kpis + '<div class="io-grid">' +
     '<div>' + collapsibleTable(['<th>核心</th>', '<th class="c-num">使用率</th>', '<th class="c-num">IO 等待</th>'], coreRows,
-      {title:"核心使用率", meta:cores.length + " 核", empty:"暂无核心数据"}) + '</div>' +
+      {id:"cpu-cores", title:"核心使用率", meta:cores.length + " 核", empty:"暂无核心数据"}) + '</div>' +
     '<div>' + collapsibleTable(['<th>进程</th>', '<th class="c-num">PID</th>', '<th class="c-num">CPU</th>', '<th class="c-num">内存</th>', '<th>状态</th>'], procRows,
-      {title:"CPU 占用进程", meta:"按 CPU 排序", empty:"暂无进程数据"}) + '</div>' +
+      {id:"cpu-procs", title:"CPU 占用进程", meta:"按 CPU 排序", empty:"暂无进程数据"}) + '</div>' +
     '</div>';
 }
 function memDetailHTML(d){
@@ -1869,7 +1915,7 @@ function memDetailHTML(d){
   });
   return kpis + collapsibleTable(
     ['<th>进程</th>', '<th class="c-num">PID</th>', '<th class="c-num">内存</th>', '<th class="c-num">占比</th>', '<th class="c-num">CPU</th>', '<th>状态</th>'],
-    procRows, {title:"内存占用进程", meta:"按 RSS 排序", empty:"暂无进程数据"});
+    procRows, {id:"mem-procs", title:"内存占用进程", meta:"按 RSS 排序", empty:"暂无进程数据"});
 }
 function netDetailHTML(d){
   if (!d.ts) return detailEmpty(d, "网络");
@@ -1892,7 +1938,7 @@ function netDetailHTML(d){
     ['<th>接口</th>', '<th class="c-num">接收</th>', '<th class="c-num">发送</th>',
      '<th class="c-num">收包/s</th>', '<th class="c-num">发包/s</th>',
      '<th class="c-num">错误(收/发)</th>', '<th class="c-num">丢包(收/发)</th>'],
-    rows, {title:"网卡", meta:ifs.length + " 个", empty:"暂无网卡数据"});
+    rows, {id:"net-ifaces", title:"网卡", meta:ifs.length + " 个", empty:"暂无网卡数据"});
 }
 function loadDetailHTML(d){
   if (!d.ts) return detailEmpty(d, "负载");
@@ -1911,7 +1957,7 @@ function loadDetailHTML(d){
     '<td class="muted">' + esc(p.state || "D") + '</td>');
   return kpis + collapsibleTable(
     ['<th>进程</th>', '<th class="c-num">PID</th>', '<th class="c-num">CPU</th>', '<th class="c-num">内存</th>', '<th>状态</th>'],
-    rows, {title:"阻塞进程", meta:"不可中断睡眠（D）", empty:"无阻塞进程"});
+    rows, {id:"load-procs", title:"阻塞进程", meta:"不可中断睡眠（D）", empty:"无阻塞进程"});
 }
 function ioDetailHTML(d){
   if (!d.ts) return detailEmpty(d, "IO");
@@ -1945,14 +1991,20 @@ function ioDetailHTML(d){
     '<div>' + collapsibleTable(['<th>设备</th>', '<th class="c-num">读</th>', '<th class="c-num">写</th>',
         '<th class="c-num">读 IOPS</th>', '<th class="c-num">写 IOPS</th>',
         '<th class="c-num">忙碌</th>', '<th class="c-num">延迟</th>', '<th class="c-num">队列</th>'],
-        devRows, {title:"磁盘设备", meta:devs.length + " 块 · 不含分区", empty:"暂无设备 IO 数据"}) + '</div>' +
+        devRows, {id:"io-devs", title:"磁盘设备", meta:devs.length + " 块 · 不含分区", empty:"暂无设备 IO 数据"}) + '</div>' +
     '<div>' + collapsibleTable(['<th>进程</th>', '<th class="c-num">PID</th>', '<th class="c-num">读</th>', '<th class="c-num">写</th>',
         '<th class="c-num">CPU</th>', '<th class="c-num">内存</th>', '<th>状态</th>'],
-        procRows, {title:"热点进程", meta:"按读写排序", empty:"暂无进程 IO 数据（macOS 仅提供设备 IO）"}) + '</div>' +
+        procRows, {id:"io-procs", title:"热点进程", meta:"按读写排序", empty:"暂无进程 IO 数据（macOS 仅提供设备 IO）"}) + '</div>' +
     '</div>';
 }
 function renderNodeDetail(d){
-  const set = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
+  const set = (id, html) => {
+    const el = $(id);
+    if (!el) return;
+    const st = captureTableState(el);
+    el.innerHTML = html;
+    restoreTableState(el, st);
+  };
   set("nodeCPU", cpuDetailHTML(d));
   set("nodeMem", memDetailHTML(d));
   set("nodeNet", netDetailHTML(d));
