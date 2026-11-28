@@ -189,6 +189,17 @@ type syncPayload struct {
 	} `json:"self"`
 }
 
+// effectiveDetail 兼容三代 Agent：0.2.x 只有 metrics；0.3/0.4 早期用 io；0.4+ 用 detail。
+func effectiveDetail(p syncPayload) *detailSnapshot {
+	if p.Detail != nil {
+		return p.Detail
+	}
+	if p.IO != nil {
+		return &detailSnapshot{IO: p.IO.ioStats, Procs: p.IO.Procs}
+	}
+	return nil
+}
+
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var rd io.Reader = r.Body
@@ -221,10 +232,7 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	if ts.IsZero() || now.Sub(ts) > 48*time.Hour || ts.After(now.Add(5*time.Minute)) {
 		ts = now
 	}
-	detail := p.Detail
-	if detail == nil && p.IO != nil {
-		detail = &detailSnapshot{IO: p.IO.ioStats, Procs: p.IO.Procs}
-	}
+	detail := effectiveDetail(p)
 	sanitizeDetail(detail)
 	detailOnly := p.DetailOnly && detail != nil
 	samples := make([]store.Sample, 0, len(p.Metrics)+5)

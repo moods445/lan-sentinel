@@ -12,3 +12,5 @@
 - [x] 验证：`go test ./...`、`go vet`、linux/darwin/windows 交叉编译、临时 PG + Agent 联调、浏览器渲染
 - [x] 修复 BUG-001：agent 容器以 root + `SYS_PTRACE` 运行，恢复宿主进程 IO 采集
 - [x] 明细采样间隔可按主机配置（`detail_interval_s`，1s–1h），UI 自动刷新支持 1s，展开/排序状态跨刷新保留
+- [x] 兼容旧版 Agent：0.2.x 指标模式、0.3/0.4 旧 `io` 字段、0.4+ `detail` 均可解析；旧 Agent 页面显示兼容模式提示
+- [x] Unraid 以 Docker 部署最新 Agent（v0.5.x，root + SYS_PTRACE + 0.20 核）

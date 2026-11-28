@@ -264,6 +264,8 @@
   .io-h .muted{font-size:10.5px;margin-left:6px}
   .io-proc-name{display:inline-block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
   .dt-hide{display:none}
+  .notice{margin:8px 0 2px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:var(--muted);font-size:12px;line-height:1.6}
+  .notice b{color:var(--fg);font-weight:600}
   .dt-block{min-width:0}
   .io-h .dt-toggle{flex:none}
   .dt-toggle{font-size:11px;padding:3px 10px;height:auto}
@@ -1427,15 +1429,16 @@ const PAGES = {
       if (!entry) return '<div class="empty">节点 ' + esc(id) + ' 不存在或已被移除。<a href="#/nodes">返回节点列表</a></div>';
       return '<div id="secOverview"><div id="nodeHead">' + nodeHeadHTML(entry) + '</div>' +
         '<div class="kpi-row" id="nodeKpis">' + nodeKpiHTML(entry) + '</div></div>' +
-        sectionPanel("secCPU", "CPU 明细", "总体 / 每核使用率 · 60 秒采样",
+        '<div id="nodeCompat"></div>' +
+        sectionPanel("secCPU", "CPU 明细", "总体 / 每核使用率 · 按策略采样",
           '<div id="nodeCPU"><div class="empty">加载中…</div></div>') +
-        sectionPanel("secMem", "内存明细", "使用量 / 缓存 / Swap · 60 秒采样",
+        sectionPanel("secMem", "内存明细", "使用量 / 缓存 / Swap · 按策略采样",
           '<div id="nodeMem"><div class="empty">加载中…</div></div>') +
-        sectionPanel("secNet", "网络明细", "每网卡速率 / 错误 / 丢包 · 60 秒采样",
+        sectionPanel("secNet", "网络明细", "每网卡速率 / 错误 / 丢包 · 按策略采样",
           '<div id="nodeNet"><div class="empty">加载中…</div></div>') +
-        sectionPanel("secLoad", "负载明细", "load1/5/15 与阻塞进程 · 60 秒采样",
+        sectionPanel("secLoad", "负载明细", "load1/5/15 与阻塞进程 · 按策略采样",
           '<div id="nodeLoad"><div class="empty">加载中…</div></div>') +
-        sectionPanel("secIO", "IO 明细", "磁盘设备与热点进程 · 60 秒采样",
+        sectionPanel("secIO", "IO 明细", "磁盘设备与热点进程 · 按策略采样",
           '<div id="nodeIO"><div class="empty">加载中…</div></div>') +
         '<section class="panel" id="secCharts"><div class="panel-h"><h2>指标图表</h2>' +
           '<span class="muted" style="font-size:11px">' + esc(rangeShortLabel()) + ' · 悬停查看历史数值</span></div>' +
@@ -1859,8 +1862,12 @@ function restoreTableState(root, st){
   });
 }
 function detailEmpty(d, label){
-  if (!d || !d.ts) return '<div class="empty">该节点暂未上报' + esc(label) + '明细。需要 0.4.0+ 版 Agent，按策略间隔上报。</div>';
+  if (!d || !d.ts) return '<div class="empty">当前 Agent 未上报该明细</div>';
   return '<div class="empty">等待首次采样…</div>';
+}
+function oldAgent(entry){
+  const v = (((entry && entry.host && entry.host.meta) || {}).agent || "").split(".").map(x => parseInt(x, 10));
+  return v.length >= 2 && !isNaN(v[0]) && v[0] === 0 && v[1] < 4;
 }
 function procName(p){
   return '<td><span class="io-proc-name" title="' + esc(p.name) + '">' + esc(p.name) + '</span></td>' +
@@ -1998,6 +2005,15 @@ function ioDetailHTML(d){
     '</div>';
 }
 function renderNodeDetail(d){
+  const entry = hostEntry(state.route.id);
+  const compat = $("nodeCompat");
+  if (compat){
+    compat.innerHTML = (oldAgent(entry) && (!d || !d.ts))
+      ? '<div class="notice"><b>兼容模式</b>：该节点 Agent ' +
+        esc(((entry.host && entry.host.meta) || {}).agent || "旧版") +
+        ' 暂不支持每核 / 进程 / 磁盘明细；CPU、内存、网络、负载曲线与告警正常。升级到 0.4.0+ 后自动启用明细。</div>'
+      : "";
+  }
   const set = (id, html) => {
     const el = $(id);
     if (!el) return;
