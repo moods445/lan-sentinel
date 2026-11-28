@@ -10,3 +10,4 @@
 - [x] 面板：右侧半透明浮动目录（锚点跳转 + 滚动高亮），窄屏自动隐藏
 - [x] 面板：明细表格默认支持表头排序，展开/收起按钮移至表格右上角
 - [x] 验证：`go test ./...`、`go vet`、linux/darwin/windows 交叉编译、临时 PG + Agent 联调、浏览器渲染
+- [x] 修复 BUG-001：agent 容器以 root + `SYS_PTRACE` 运行，恢复宿主进程 IO 采集

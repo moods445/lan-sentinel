@@ -44,6 +44,10 @@ services:
       SENTINEL_TOKEN: ${AGENT_TOKEN:-}
       SENTINEL_HOST_ID: unraid
     command: ["-mounts", "/host/root,/host/root/mnt/user", "-data-dir", "/data"]
+    # /proc/<pid>/io 仅进程属主或具备 SYS_PTRACE 可读；root + SYS_PTRACE 才能采集宿主进程 IO
+    user: "0:0"
+    cap_add:
+      - SYS_PTRACE
     volumes:
       - /:/host/root:ro
       - /sys:/sys:ro
