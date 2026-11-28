@@ -37,4 +37,4 @@ cap_add:
 
 ## 状态
 
-已修复：配置已更新，部署后验证 `nonzero_io > 0`。
+已修复并部署验证：Unraid agent 以 `user=0:0`、`cap_add=SYS_PTRACE` 运行后，22 个热点进程中 14 个读写速率非 0，与 `htop` 一致。
