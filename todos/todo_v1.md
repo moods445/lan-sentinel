@@ -17,3 +17,4 @@
 - [x] Agent 静默升级：控制面 `AGENT_TARGET_VERSION` 下发 → Ed25519 签名清单验签 → 原子替换 + exec 自重启（systemd/procd/launchd，保留 `.prev` 回滚）
 - [x] Docker Agent 升级提醒：上报 `meta.mode` / `meta.self_upgrade`，面板区分「待升级 / 需手动升级 / 首次需手动」，容器内不自我替换
 - [x] 发布链路：`cmd/agentsign` 生成并签名 `agent-manifest.json`，公钥内置、私钥走 CI Secret `AGENT_SIGNING_KEY`；控制面按需中继发布产物并本地缓存
+- [x] 全量升级可连接 Agent 到 v0.6.0：unraid（Docker 控制面 + Agent）、N1（arm64 init.d）、macOS（LaunchAgent）、Windows（计划任务）；debian-server 无 SSH 凭据暂未升级
